@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "TideWatch",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/TideWatch", "--launch-profile", "http", "--no-launch-browser"],
+      "port": 5262
+    }
+  ]
+}

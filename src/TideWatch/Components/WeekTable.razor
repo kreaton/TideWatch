@@ -1,0 +1,26 @@
+@if (Data.Tide is { } tide)
+{
+    <section class="card">
+        <h2>The week ahead</h2>
+        <table class="week">
+            <thead><tr><th>Day</th><th>High water</th><th>Low water</th></tr></thead>
+            <tbody>
+                @foreach (var day in Days)
+                {
+                    var events = tide.Events.Where(e => Format.Date(e.Time) == day).ToList();
+                    <tr>
+                        <th scope="row">@Display.Day(day)</th>
+                        <td>@foreach (var e in events.Where(e => e.Kind == TideKind.High)) { <div><strong>@Format.Time(e.Time)</strong> <small>@Format.Cm(e.HeightCm)</small></div> }</td>
+                        <td>@foreach (var e in events.Where(e => e.Kind == TideKind.Low)) { <div><strong>@Format.Time(e.Time)</strong> <small>@Format.Cm(e.HeightCm)</small></div> }</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public Dashboard Data { get; set; } = default!;
+    [Parameter, EditorRequired] public Display Format { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<DateOnly> Days { get; set; } = [];
+}

@@ -1,0 +1,84 @@
+@{
+    var at = Data.Location;
+    var sun = Astro.SunRiseSet(Day, Format.Zone, at);
+    var moon = Astro.MoonRiseSet(Day, Format.Zone, at);
+    var noon = LocalTime.StartOfDay(Day, Format.Zone).AddHours(12);
+    var phase = Astro.Phase(Day == Format.Date(Now) ? Now : noon);
+    var (icon, name) = Astro.PhaseName(phase.Phase);
+}
+
+<section class="card sky">
+    <h2>Sun and moon</h2>
+    <div class="sky-grid">
+        <div>
+            <div class="caption">☀️ Sun</div>
+            @RiseSetText(sun, "Sunrise", "Sunset", "The sun stays up all day", "The sun stays below the horizon")
+        </div>
+        <div>
+            <div class="caption">🌙 Moon</div>
+            @RiseSetText(moon, "Moonrise", "Moonset", "The moon stays up all day", "The moon stays below the horizon")
+        </div>
+    </div>
+    <p class="phase">
+        <span class="moon-icon" aria-hidden="true">@icon</span>
+        <span><strong>@name</strong><br /><span class="muted">@Math.Round(phase.Illuminated * 100)% lit · @PhaseNext(phase.Phase)</span></span>
+    </p>
+
+    <details open>
+        <summary>Height and direction each hour</summary>
+        <table class="sky-hours">
+            <thead>
+                <tr><th>Time</th><th class="num">☀️ Height</th><th>Direction</th><th class="num">🌙 Height</th><th>Direction</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var t in Hours())
+                {
+                    var s = Astro.Sun(t, at);
+                    var m = Astro.Moon(t, at);
+                    <tr class="@(Format.Date(Now) == Day && t <= Now && Now < t.AddHours(1) ? "current" : "")">
+                        <td>@Format.Time(t)</td>
+                        <td class="num @(s.AltitudeDeg < 0 ? "below" : "")">@Display.Deg(s.AltitudeDeg)</td>
+                        <td class="@(s.AltitudeDeg < 0 ? "below" : "")">@Direction(s.AzimuthDeg)</td>
+                        <td class="num @(m.AltitudeDeg < 0 ? "below" : "")">@Display.Deg(m.AltitudeDeg)</td>
+                        <td class="@(m.AltitudeDeg < 0 ? "below" : "")">@Direction(m.AzimuthDeg)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <p class="muted small">Height is degrees above the horizon (negative is below it). Direction is the compass bearing towards the sun or moon.</p>
+    </details>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Dashboard Data { get; set; } = default!;
+    [Parameter, EditorRequired] public Display Format { get; set; } = default!;
+    [Parameter] public DateOnly Day { get; set; }
+    [Parameter] public DateTimeOffset Now { get; set; }
+
+    private IEnumerable<DateTimeOffset> Hours()
+    {
+        var end = LocalTime.StartOfDay(Day.AddDays(1), Format.Zone);
+        for (var t = LocalTime.StartOfDay(Day, Format.Zone); t < end; t = t.AddHours(1)) yield return t;
+    }
+
+    private static string Direction(double azimuth) => $"{Math.Round(azimuth) % 360}° {Geo.Compass(azimuth)}";
+
+    private RenderFragment RiseSetText(RiseSet r, string rise, string set, string alwaysUp, string alwaysDown) => __builder =>
+    {
+        if (r.AlwaysUp) { <div>@alwaysUp</div> return; }
+        if (r.AlwaysDown) { <div>@alwaysDown</div> return; }
+        <div>@rise <strong>@(r.Rise is { } a ? Format.Time(a) : "–")</strong></div>
+        <div>@set <strong>@(r.Set is { } b ? Format.Time(b) : "–")</strong></div>
+    };
+
+    // Days to the next main phase after the current one, along the synodic month.
+    private static string PhaseNext(double phase)
+    {
+        const double month = 29.530589;
+        (double At, string Name)[] marks =
+            [(0.25, "first quarter"), (0.5, "full moon"), (0.75, "last quarter"), (1.0, "new moon"), (1.25, "first quarter")];
+        var (at, name) = marks.First(m => m.At > phase + 0.0339);
+        var days = (int)Math.Round((at - phase) * month);
+        return $"{name} in {days} day{(days == 1 ? "" : "s")}";
+    }
+}

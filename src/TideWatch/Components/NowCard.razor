@@ -1,0 +1,66 @@
+<section class="card now-card">
+    @if (Data.Tide is { } tide)
+    {
+        var level = Tides.LevelAt(tide.Curve, Now);
+        var later = Tides.LevelAt(tide.Curve, Now.AddMinutes(30));
+        var expected = Data.Forecast is null ? null : Tides.LevelAt(Data.Forecast.Samples, Now);
+        <div class="now-grid">
+            <div>
+                <div class="caption">@(tide.Source == TideSourceKind.Model ? "Sea level now (model)" : "Tide now (predicted)")</div>
+                <div class="big">@(level is { } l ? Format.Cm(l) : "–")</div>
+                @if (level is { } a && later is { } b)
+                {
+                    <div>@(b > a + 0.5 ? "↗ Rising" : b < a - 0.5 ? "↘ Falling" : "→ Slack")</div>
+                }
+            </div>
+            @if (expected is { } e)
+            {
+                <div>
+                    <div class="caption">Expected with wind and pressure</div>
+                    <div class="big accent">@Format.Cm(e)</div>
+                    <div class="muted">DMI forecast</div>
+                </div>
+            }
+        </div>
+        <div class="next">
+            @foreach (var next in NextEvents(tide))
+            {
+                <div>
+                    <span class="caption">Next @(next.Kind == TideKind.High ? "high" : "low") water</span>
+                    <strong>@Format.Time(next.Time)</strong> @Format.Cm(next.HeightCm)
+                    <span class="muted">@In(next.Time - Now)</span>
+                </div>
+            }
+        </div>
+        <div class="muted small">Heights relative to @Format.Datum.</div>
+    }
+    else
+    {
+        <p>No water level data for this position.</p>
+    }
+
+    @if (Data.Weather?.Current is { } w)
+    {
+        var sky = Display.Sky(w.WeatherCode);
+        <div class="weather-now">
+            <span class="icon" title="@sky.Text">@sky.Icon</span>
+            <span class="big">@Display.Temp(w.TemperatureC)</span>
+            <span>
+                <Wind Format="Format" Speed="w.WindMs" Gust="w.GustMs" Direction="w.WindDirectionDeg" /> @Format.WindUnit
+                <br /><span class="muted">@sky.Text · @Display.Mm(w.PrecipitationMm) mm</span>
+            </span>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Dashboard Data { get; set; } = default!;
+    [Parameter, EditorRequired] public Display Format { get; set; } = default!;
+    [Parameter] public DateTimeOffset Now { get; set; }
+
+    private IEnumerable<TideEvent> NextEvents(TideData tide) =>
+        tide.Events.Where(e => e.Time > Now).Take(2);
+
+    private static string In(TimeSpan span) =>
+        span.TotalMinutes < 60 ? $"in {(int)span.TotalMinutes} min" : $"in {(int)span.TotalHours} h {span.Minutes} min";
+}

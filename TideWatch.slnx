@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TideWatch/TideWatch.csproj" />
+    <Project Path="src/TideWatch.Core/TideWatch.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TideWatch.Tests/TideWatch.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- TideWatch icon: a crescent moon over a tide curve (high and low water) on the app's sea blue.
+       Everything that matters sits inside the maskable safe zone (a circle of 40 % radius), so the
+       same picture is used for the maskable icon. Drawn by hand as plain SVG shapes. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14527f" />
+      <stop offset="1" stop-color="#082b45" />
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f8fd0" />
+      <stop offset="1" stop-color="#0d4f80" />
+    </linearGradient>
+    <mask id="crescent">
+      <rect width="1024" height="1024" fill="#fff" />
+      <circle cx="660" cy="300" r="110" fill="#000" />
+    </mask>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#sky)" />
+
+  <!-- moon -->
+  <circle cx="600" cy="330" r="120" fill="#ffe7a3" mask="url(#crescent)" />
+  <circle cx="380" cy="270" r="9" fill="#cfe6f7" />
+  <circle cx="450" cy="360" r="6" fill="#cfe6f7" />
+  <circle cx="320" cy="390" r="5" fill="#cfe6f7" />
+
+  <!-- the tide: one full cycle of high and low water, filled below -->
+  <path d="M0 640 C 130 640, 200 520, 330 520 S 530 760, 660 760 S 870 600, 1024 600 V1024 H0 Z" fill="url(#water)" />
+  <path d="M0 640 C 130 640, 200 520, 330 520 S 530 760, 660 760 S 870 600, 1024 600" fill="none"
+        stroke="#e8f4fc" stroke-width="26" stroke-linecap="round" />
+
+  <!-- a tide gauge in the middle -->
+  <g stroke="#e8f4fc" stroke-width="14" stroke-linecap="round" stroke-opacity=".8">
+    <line x1="512" y1="470" x2="512" y2="860" />
+    <line x1="512" y1="520" x2="556" y2="520" />
+    <line x1="512" y1="600" x2="546" y2="600" />
+    <line x1="512" y1="680" x2="556" y2="680" />
+    <line x1="512" y1="760" x2="546" y2="760" />
+    <line x1="512" y1="840" x2="556" y2="840" />
+  </g>
+</svg>

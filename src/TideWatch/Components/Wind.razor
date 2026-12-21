@@ -1,0 +1,15 @@
+<span class="wind" title="@Title">
+    <span class="arrow" style="transform: rotate(@(Display.N(Direction))deg)" aria-hidden="true">↓</span>
+    @Format.Wind(Speed)@(Gust is { } g ? $" ({Format.Wind(g)})" : "") <small>@Geo.Compass(Direction)</small>
+</span>
+
+@code {
+    [Parameter, EditorRequired] public Display Format { get; set; } = default!;
+    [Parameter] public double Speed { get; set; }
+    [Parameter] public double? Gust { get; set; }
+    [Parameter] public double Direction { get; set; }
+
+    private string Title =>
+        $"{Display.BeaufortText(Speed)} from {Geo.Compass(Direction)}" +
+        (Gust is { } g ? $"\nGusts: {Display.BeaufortText(g)}" : "");
+}

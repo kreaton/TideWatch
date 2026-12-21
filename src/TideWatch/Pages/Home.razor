@@ -1,0 +1,273 @@
+@page "/"
+@using System.Text.Json
+@inject TideService Service
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<PageTitle>TideWatch</PageTitle>
+
+<header>
+    <div>
+        <h1>@Title</h1>
+        <div class="sub">@Subtitle</div>
+    </div>
+    <button class="primary" @onclick="UseMyLocationAsync" disabled="@_busy">@(_busy ? "Loading…" : "📍 Locate")</button>
+</header>
+
+<main>
+    @if (_notice is not null)
+    {
+        <p class="note">@_notice</p>
+    }
+
+    @if (_data is null)
+    {
+        <p class="muted">@(_busy ? "Finding your position and fetching tides…" : "Nothing to show yet.")</p>
+    }
+    else
+    {
+        var format = Format;
+        @if (Age > TimeSpan.FromMinutes(90))
+        {
+            <p class="note">Showing data saved @Display.Day(format.Date(_data.FetchedAt)) @format.Time(_data.FetchedAt). Tide predictions still hold; forecasts may be out of date.</p>
+        }
+        @foreach (var problem in _data.Problems)
+        {
+            <p class="note">@problem</p>
+        }
+
+        <NowCard Data="_data" Format="format" Now="Now" />
+
+        <nav class="days" aria-label="Choose day">
+            @foreach (var day in Days)
+            {
+                <button class="@(day == _day ? "selected" : "")" aria-pressed="@(day == _day ? "true" : "false")" @onclick="() => _day = day">
+                    @Display.Day(day)
+                </button>
+            }
+        </nav>
+
+        <DayView Data="_data" Format="format" Day="_day" Now="Now" />
+        <WeekTable Data="_data" Format="format" Days="Days" />
+    }
+
+    <section class="card settings">
+        <h2>Place and units</h2>
+        @if (NearbyStations.Count > 0)
+        {
+            <div class="caption">Nearest tide stations</div>
+            <div class="chips">
+                @foreach (var (station, km) in NearbyStations)
+                {
+                    <button class="@(_data?.Tide?.StationId == station.Id ? "selected" : "")" @onclick="() => PickStationAsync(station)">
+                        @station.Name <small>@Math.Round(km) km</small>
+                    </button>
+                }
+            </div>
+        }
+        @if (Service.Stations is { Count: > 0 })
+        {
+            <label class="caption" for="search">Search all DMI stations</label>
+            <input id="search" type="search" placeholder="Esbjerg, Skagen, Tórshavn…" @bind="_search" @bind:event="oninput" />
+            @if (SearchResults.Count > 0)
+            {
+                <div class="chips">
+                    @foreach (var station in SearchResults)
+                    {
+                        <button @onclick="() => PickStationAsync(station)">@station.Name <small>@station.Country</small></button>
+                    }
+                </div>
+            }
+        }
+        <div class="chips">
+            <button @onclick="UseModelAsync" class="@(_settings.Preference == TidePreference.Model ? "selected" : "")">Ocean model at my position</button>
+            <button @onclick="ToggleDatumAsync" disabled="@(_data?.Tide?.LatCm is null)">Heights: @(_settings.ChartDatum && _data?.Tide?.LatCm is not null ? "LAT" : "MSL")</button>
+            <button @onclick="ToggleWindAsync">Wind: @(_settings.Knots ? "knots" : "m/s")</button>
+        </div>
+    </section>
+
+    <footer>
+        Tides and water level forecast: <a href="https://www.dmi.dk/friedata" target="_blank" rel="noopener">DMI Open Data</a>.
+        Norway: <a href="https://kartverket.no" target="_blank" rel="noopener">© Kartverket</a>.
+        Weather and ocean model: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>.
+        All CC BY 4.0. Not for navigation.
+    </footer>
+</main>
+
+@code {
+    private const string SettingsKey = "tidewatch.settings";
+    private const string DataKey = "tidewatch.data";
+    private const string StationsKey = "tidewatch.stations";
+    private static readonly GeoPoint Fallback = new(55.4670, 8.4520); // Esbjerg
+
+    private IJSObjectReference? _device;
+    private Settings _settings = new();
+    private Dashboard? _data;
+    private DateOnly _day;
+    private bool _busy = true;
+    private string? _notice;
+    private string _search = "";
+    private readonly CancellationTokenSource _closed = new();
+
+    private static DateTimeOffset Now => DateTimeOffset.UtcNow;
+    private Display Format => new(TimeZoneInfo.Local, _settings.ChartDatum, _settings.Knots, _data?.Tide?.LatCm);
+    private TimeSpan Age => _data is null ? TimeSpan.Zero : Now - _data.FetchedAt;
+
+    private string Title => _data?.Tide?.PlaceName ?? "TideWatch";
+
+    private string Subtitle
+    {
+        get
+        {
+            if (_data?.Tide is not { } tide) return "Tides and weather";
+            var source = tide.Source switch
+            {
+                TideSourceKind.Dmi => "DMI prediction",
+                TideSourceKind.Kartverket => "Kartverket prediction",
+                _ => "ocean model, coarse near coasts"
+            };
+            var km = Geo.DistanceKm(_data.Location, tide.Position);
+            return km >= 1 ? $"{source} · {Math.Round(km)} km away" : source;
+        }
+    }
+
+    private IReadOnlyList<DateOnly> Days
+    {
+        get
+        {
+            var today = Format.Date(Now);
+            return Enumerable.Range(0, 7).Select(i => today.AddDays(i)).ToList();
+        }
+    }
+
+    private IReadOnlyList<(TideStation Station, double Km)> NearbyStations =>
+        Service.Stations is { } s && _data is not null ? Geo.Nearest(s, _data.Location, 5) : [];
+
+    private IReadOnlyList<TideStation> SearchResults =>
+        _search.Trim().Length < 2 || Service.Stations is null
+            ? []
+            : Service.Stations.Where(s => s.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).Take(12).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _device = await JS.InvokeAsync<IJSObjectReference>("import", "./js/device.js");
+        _settings = await ReadAsync(SettingsKey, CacheJson.Default.Settings) ?? new Settings();
+
+        var stations = await ReadAsync(StationsKey, CacheJson.Default.StationCache);
+        if (stations is not null && Now - stations.SavedAt < TimeSpan.FromDays(30))
+            Service.Stations = stations.Stations;
+
+        // Show the last result at once, then refresh. This is also what offline users see.
+        _data = await ReadAsync(DataKey, CacheJson.Default.Dashboard);
+        _day = Format.Date(Now);
+        StateHasChanged();
+
+        if (_settings.Preference == TidePreference.Station && _settings.LastLocation is { } saved)
+            await LoadAsync(saved);
+        else
+            await LocateAndLoadAsync();
+    }
+
+    private async Task LocateAndLoadAsync()
+    {
+        _busy = true;
+        _notice = null;
+        StateHasChanged();
+
+        var position = await _device!.InvokeAsync<Position>("getPosition");
+        GeoPoint location;
+        if (position.Ok)
+        {
+            location = new GeoPoint(position.Latitude, position.Longitude);
+        }
+        else
+        {
+            location = _settings.LastLocation ?? Fallback;
+            _notice = $"{position.Error}. Showing {(_settings.LastLocation is null ? "Esbjerg" : "your last position")}; you can pick a station below.";
+        }
+        await LoadAsync(location);
+    }
+
+    private async Task LoadAsync(GeoPoint location)
+    {
+        _busy = true;
+        StateHasChanged();
+        try
+        {
+            var fresh = await Service.LoadAsync(location, _settings.Preference, _settings.StationId, Now, TimeZoneInfo.Local, _closed.Token);
+
+            if (fresh.Tide is null && fresh.Weather is null && _data is not null)
+            {
+                _notice = "Could not reach the data services. Showing the last saved result.";
+                return;
+            }
+
+            _data = fresh;
+            if (_day < Format.Date(Now)) _day = Format.Date(Now);
+            _settings = _settings with { LastLocation = location };
+
+            await WriteAsync(SettingsKey, _settings, CacheJson.Default.Settings);
+            await WriteAsync(DataKey, fresh, CacheJson.Default.Dashboard);
+            if (Service.Stations is { Count: > 0 } list)
+                await WriteAsync(StationsKey, new StationCache(Now, list), CacheJson.Default.StationCache);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task UseMyLocationAsync()
+    {
+        _settings = _settings with { Preference = TidePreference.Auto, StationId = null };
+        return LocateAndLoadAsync();
+    }
+
+    private Task PickStationAsync(TideStation station)
+    {
+        if (_busy) return Task.CompletedTask;
+        _search = "";
+        _notice = null;
+        _settings = _settings with { Preference = TidePreference.Station, StationId = station.Id };
+        return LoadAsync(station.Position); // weather follows the chosen station
+    }
+
+    private Task UseModelAsync()
+    {
+        if (_busy) return Task.CompletedTask;
+        _settings = _settings with { Preference = TidePreference.Model, StationId = null };
+        return LocateAndLoadAsync();
+    }
+
+    private Task ToggleDatumAsync()
+    {
+        _settings = _settings with { ChartDatum = !_settings.ChartDatum };
+        return WriteAsync(SettingsKey, _settings, CacheJson.Default.Settings);
+    }
+
+    private Task ToggleWindAsync()
+    {
+        _settings = _settings with { Knots = !_settings.Knots };
+        return WriteAsync(SettingsKey, _settings, CacheJson.Default.Settings);
+    }
+
+    private async Task<T?> ReadAsync<T>(string key, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) where T : class
+    {
+        var json = await _device!.InvokeAsync<string?>("load", key);
+        if (string.IsNullOrEmpty(json)) return null;
+        try { return JsonSerializer.Deserialize(json, type); }
+        catch (JsonException) { return null; } // saved by an older version
+    }
+
+    private async Task WriteAsync<T>(string key, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) =>
+        await _device!.InvokeVoidAsync("save", key, JsonSerializer.Serialize(value, type));
+
+    public async ValueTask DisposeAsync()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+        if (_device is not null) await _device.DisposeAsync();
+    }
+
+    public sealed record Position(bool Ok, double Latitude, double Longitude, string? Error);
+}

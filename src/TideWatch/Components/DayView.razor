@@ -1,0 +1,120 @@
+@{
+    var tide = Data.Tide;
+    var events = tide?.Events.Where(e => Format.Date(e.Time) == Day).ToList() ?? [];
+    var chart = ChartSvg.Render(Day, Format, tide?.Curve ?? [], Data.Forecast?.Samples ?? [], tide?.Events ?? [], Now);
+    var hours = Hours();
+}
+
+@if (chart.Length > 0)
+{
+    <section class="card">
+        <h2>Water level, @Display.Day(Day)</h2>
+        <div class="legend">
+            <span class="key tide"></span>@(tide?.Source == TideSourceKind.Model ? "Model" : "Tide prediction")
+            @if (Data.Forecast is not null)
+            {
+                <span class="key forecast"></span><text>Forecast with weather</text>
+            }
+        </div>
+        @((MarkupString)chart)
+    </section>
+}
+
+@if (tide is not null)
+{
+    <section class="card">
+        <h2>Tide table</h2>
+        @if (RangeCm() is { } range && range < 40)
+        {
+            <p class="note">The tide here only moves about @Math.Round(range) cm. Wind and air pressure can change the level far more@(Data.Forecast is null ? "." : ", so go by the forecast line.")</p>
+        }
+        @if (events.Count == 0)
+        {
+            <p class="muted">No high or low water in the data for this day.</p>
+        }
+        else
+        {
+            <table>
+                <thead><tr><th>Water</th><th>Time</th><th class="num">Height</th></tr></thead>
+                <tbody>
+                    @foreach (var e in events)
+                    {
+                        <tr class="@(e.Kind == TideKind.High ? "high" : "low")">
+                            <td>@(e.Kind == TideKind.High ? "▲ High" : "▼ Low")</td>
+                            <td><strong>@Format.Time(e.Time)</strong></td>
+                            <td class="num">@Format.Cm(e.HeightCm)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+}
+
+@if (Data.Weather is not null)
+{
+    var summary = Data.Weather.Days.FirstOrDefault(d => Format.Date(d.Date) == Day);
+    <section class="card">
+        <h2>Weather</h2>
+        @if (summary is not null)
+        {
+            <p>
+                @Display.Sky(summary.WeatherCode).Icon @Display.Temp(summary.MinC) to @Display.Temp(summary.MaxC) ·
+                @Display.Mm(summary.PrecipitationMm) mm · max
+                <Wind Format="Format" Speed="summary.WindMaxMs" Gust="summary.GustMaxMs" Direction="summary.WindDirectionDeg" /> @Format.WindUnit
+            </p>
+        }
+        @if (hours.Count > 0)
+        {
+            <table>
+                <thead><tr><th>Time</th><th></th><th class="num">Temp</th><th>Wind (gust) @Format.WindUnit</th><th class="num">mm</th></tr></thead>
+                <tbody>
+                    @foreach (var h in hours)
+                    {
+                        <tr>
+                            <td>@Format.Time(h.Time)</td>
+                            <td title="@Display.Sky(h.WeatherCode).Text">@Display.Sky(h.WeatherCode).Icon</td>
+                            <td class="num">@Display.Temp(h.TemperatureC)</td>
+                            <td><Wind Format="Format" Speed="h.WindMs" Gust="h.GustMs" Direction="h.WindDirectionDeg" /></td>
+                            <td class="num">@Display.Mm(h.PrecipitationMm)@(h.PrecipitationChance is > 0 and var c ? $" · {c}%" : "")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else if (summary is null)
+        {
+            <p class="muted">No forecast for this day.</p>
+        }
+    </section>
+}
+
+<SkyView Data="Data" Format="Format" Day="Day" Now="Now" />
+
+@code {
+    [Parameter, EditorRequired] public Dashboard Data { get; set; } = default!;
+    [Parameter, EditorRequired] public Display Format { get; set; } = default!;
+    [Parameter] public DateOnly Day { get; set; }
+    [Parameter] public DateTimeOffset Now { get; set; }
+
+    // Every third hour; today starts at the current hour. Rain is summed over the three hours.
+    private List<WeatherPoint> Hours()
+    {
+        var all = Data.Weather?.Hourly
+            .Where(h => Format.Date(h.Time) == Day && h.Time > Now.AddHours(-1))
+            .OrderBy(h => h.Time).ToList() ?? [];
+        return all.Chunk(3).Select(c => c[0] with
+        {
+            PrecipitationMm = c.Sum(x => x.PrecipitationMm),
+            PrecipitationChance = c.Max(x => x.PrecipitationChance),
+            WindMs = c.Max(x => x.WindMs),
+            GustMs = c.Max(x => x.GustMs)
+        }).ToList();
+    }
+
+    private double? RangeCm()
+    {
+        var from = LocalTime.StartOfDay(Day, Format.Zone);
+        return Data.Tide is null ? null : Tides.RangeCm(Data.Tide.Curve, from, from.AddHours(25));
+    }
+}
