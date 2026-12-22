@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/kreaton/TideWatch?style=flat&logo=github&color=yellow)](https://github.com/kreaton/TideWatch/stargazers)
 
-⭐ If TideWatch helps you plan your time on the water, [star it on GitHub](https://github.com/kreaton/TideWatch). It's free, made by one developer, and stars are how other people find it.
+⭐ If TideWatch helps you plan your time on the water, [star it on GitHub](https://github.com/kreaton/TideWatch). It's free, made by one developer, and stars are how other people find it. I'd also be grateful if you [buy me a coffee ☕](https://www.buymeacoffee.com/phejndorf) to show your appreciation.
 
 ![TideWatch: tide now, next high and low water, the weather and the day's water level for Esbjerg](images/banner.png)
 
